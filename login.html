@@ -220,7 +220,23 @@
     <div id="sang-tekst" style="text-align:center;line-height:1.5;"></div>
     <div id="sang-hoer" style="margin-top:8px;"></div>
   </div>
+  <!-- Julesangene (juletid): teksten kommer frem, mens sangen spiller. Tekst: Birthe Haugaard, melodi: René -->
+  <div id="jul-sang-boks" style="display:none;margin-top:1.2rem;padding:1rem .9rem;background:rgba(0,0,0,.18);border-radius:12px;">
+    <div id="jul-sang-titel" style="font-size:17px;color:#f5d36b;font-weight:600;"></div>
+    <div id="jul-sang-kredit" style="font-size:12.5px;color:#d9cfa9;font-style:italic;margin:2px 0 10px;"></div>
+    <div id="jul-sang-indhold"></div>
+  </div>
 <style>
+#jul-sang-boks{width:min(640px,94vw);position:relative;left:50%;transform:translateX(-50%);box-sizing:border-box}
+#jul-sang-indhold{display:flex;gap:16px;align-items:flex-start;justify-content:center}
+#jul-sang-indhold img{width:150px;border-radius:8px;flex:none;background:#fff}
+#jul-sang-tekst{display:grid;grid-template-columns:1fr 1fr;gap:0 18px;text-align:center;line-height:1.5;flex:1}
+#jul-sang-tekst.en{grid-template-columns:1fr}
+@media (max-width:520px){#jul-sang-tekst{grid-template-columns:1fr}#jul-sang-indhold{flex-direction:column;align-items:center}}
+#jul-sang-tekst .vers{margin:0 0 12px;transition:opacity .8s;opacity:.35}
+#jul-sang-tekst .vers.vist{opacity:1}
+#jul-sang-tekst .l{font-size:15px;color:#faf6ec}
+#jul-sang-tekst .vers.nu .l{color:#f5d36b}
 #sang-tekst{display:grid;grid-template-columns:1fr 1fr;gap:0 18px;text-align:center}
 @media (max-width:520px){#sang-tekst{grid-template-columns:1fr}}
 #sang-tekst .vers{margin:0 0 12px;transition:opacity .8s}
@@ -471,6 +487,38 @@
     if (skovTider) { skovTider.forEach((x, i) => { if (t >= x) vers = Math.floor(i / 6); }); }  // tider fra "Syng med"
     else if (dur) vers = Math.min(SKOVSANG.length - 1, Math.floor(t / dur * SKOVSANG.length)); // jævnt fordelt
     skovVers.forEach((v, i) => { v.classList.toggle('vist', i <= vers); v.classList.toggle('nu', i === vers); });
+  });
+ // ---- JULESANGENE: tekst af Birthe Haugaard (født Vormslev Olsen), melodi af René (8-12-2026) ----
+  const JULESANGE = {
+    juleklokker: { titel: "🔔 Juleklokker", vers: [
+      ["Ding dong – ding dong –","klokkerne kimer på ny,","ding dong – ding dong –","klokkerne ringer mod sky.","Toner fra tårnet med juleklang","lyder nu over vor by –","toner fra kirken med julesang","fryder mit hjerte på ny.","Ding dong – ding dong –","lyder det over vor by,","ding dong – ding dong –","nu har vi julen på ny."],
+      ["Ding dong – ding dong –","klokkernes kimen er skøn,","ding dong – ding dong –","klokkerne kalder til bøn.","Julens budskab i kirkens hus,","omkring Guds nyfødte søn,","stemningsfuldt følges af orgelbrus,","fryder mit hjerte i løn.","Ding dong – ding dong –","klokkerne glæder mit sind,","ding dong – ding dong –","julen så smukt ringes ind."]] },
+    julebal: { titel: "💃 Julebal", billede: "billeder/sange/julebal-tegning.jpg", vers: [
+      ["Det er knald","eller fald","for Archibald,","som netop i dag","skal til julebal","hos hjerteveninden – Constance,","hos hvem han øjner en chance."],
+      ["Men –","balløven Leo","skal osse med –","den fyr lader næppe","veninden i fred –","og »løver« han af","med Constance,","har Archibald ikke en chance."],
+      ["Så bliver det FALD","og ikke knald.","Så bliver det trist –","dette julebal,","hos hjerteveninden – Constance,","hos hvem han øjned' en chance."]] }
+  };
+  const julBoks = document.getElementById('jul-sang-boks');
+  let julVist = null;
+  function visJulesang(noegle){
+    const j = JULESANGE[noegle];
+    julVist = noegle;
+    document.getElementById('jul-sang-titel').textContent = j.titel;
+    document.getElementById('jul-sang-kredit').textContent = "Tekst: Birthe Haugaard (født Vormslev Olsen) · Melodi: René";
+    const vers = j.vers.map(v => '<div class="vers">' + v.map(l => '<div class="l">' + l + '</div>').join('') + '</div>').join('');
+    document.getElementById('jul-sang-indhold').innerHTML = (j.billede ? '<img src="' + j.billede + '" alt="Tegning til ' + j.titel.replace(/^\S+\s/, '') + '">' : '') +
+      '<div id="jul-sang-tekst" class="' + (j.vers.length < 2 || j.billede ? 'en' : '') + '">' + vers + '</div>';
+    julBoks.style.display = '';
+  }
+  loginMusik.addEventListener('timeupdate', () => {
+    if (!JULETID) return;
+    const navn = decodeURIComponent((loginMusik.src.split('/o/')[1] || '').split('?')[0]).toLowerCase();
+    const noegle = /julebal/.test(navn) ? 'julebal' : /juleklokker/.test(navn) ? 'juleklokker' : null;
+    if (!noegle) { julBoks.style.display = 'none'; julVist = null; return; }
+    if (julVist !== noegle) visJulesang(noegle);
+    const dur = loginMusik.duration || 0, alle = julBoks.querySelectorAll('.vers');
+    const nu = dur ? Math.min(alle.length - 1, Math.floor(loginMusik.currentTime / dur * alle.length)) : 0;
+    alle.forEach((v, i) => { v.classList.toggle('vist', i <= nu); v.classList.toggle('nu', i === nu); });
   });
   loginHentMusik();
  
