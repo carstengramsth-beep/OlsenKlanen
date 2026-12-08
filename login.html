@@ -331,6 +331,10 @@
     } catch (e) { /* fejler til aaben - login fortsaetter normalt */ }
   })();
  
+  // ---- JULETID: 1. december – 6. januar spiller julesangene først, og skovtursangens tekst skjules ----
+  const JULETID = (() => { const d = new Date(); return d.getMonth() === 11 || (d.getMonth() === 0 && d.getDate() <= 6); })();
+  if (JULETID) { const sb = document.getElementById('sang-boks'); if (sb) sb.style.display = 'none'; }
+
   // ---- MUSIKAFSPILLER (offentlig, kraever ikke login) ----
   const loginMusik = new Audio();
   loginMusik.preload = "none";
@@ -348,10 +352,19 @@
         return { url, navn };
       }));
       sange.sort(()=>Math.random()-0.5);
-      // Skovtursangen (Jubijæ – Jubijæ) spiller altid først, når den er lagt op på siden Sange
-      const skovIdx = sange.findIndex(x => /jubij/i.test(x.navn));
-      if (skovIdx > 0) sange.unshift(sange.splice(skovIdx, 1)[0]);
-      if (skovIdx >= 0) skovStart(sange[0].url);
+      if (JULETID) {
+        // Juletid (1. dec. – 6. jan.): de to julesange spiller først, skiftevis hvem der starter (Carstens ønske 8-12-2026)
+        const jul = sange.filter(x => /^jule(bal|klokker)/i.test(x.navn));
+        let start = 0;
+        try { start = (Number(localStorage.getItem('ok_julesang')) + 1) % 2 || 0; localStorage.setItem('ok_julesang', String(start)); } catch(e) { start = Math.round(Math.random()); }
+        if (jul.length === 2 && start === 1) jul.reverse();
+        sange.splice(0, sange.length, ...jul, ...sange.filter(x => !jul.includes(x)));
+      } else {
+        // Skovtursangen (Jubijæ – Jubijæ) spiller altid først, når den er lagt op på siden Sange
+        const skovIdx = sange.findIndex(x => /jubij/i.test(x.navn));
+        if (skovIdx > 0) sange.unshift(sange.splice(skovIdx, 1)[0]);
+        if (skovIdx >= 0) skovStart(sange[0].url);
+      }
       loginMusikListe = sange;
       if(sange.length>0){
         const sel = document.getElementById('login-musik-vaelger');
