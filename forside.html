@@ -946,7 +946,7 @@ function renderFremhaevede(kommende) {
       const noegle = encodeURIComponent(x.noegle);
       const stjerne = info.antal ? `<span class="hilsen-antal klik" title="Klik og se fødselsdagskortet" onclick="visKort('${noegle}')">⭐ ${info.antal}</span>` : '';
       const kortKnap = info.antal ? `<button class="kort-knap" onclick="visKort('${noegle}')">🎉 Se fødselsdagskort</button>` : '';
-      const knap = (k.email && k.vindue === "efter") ? hilsenKnapHtml(k, info) : '';
+      const knap = k.vindue === "efter" ? hilsenKnapHtml(k, info) : '';
       raekker.push({ dato: x.dag, html: `
       <div class="fremh-row">
         <div class="fremh-dato">${x.dag.getDate()}. ${MAANEDER[x.dag.getMonth()]}</div>
@@ -962,10 +962,10 @@ function renderFremhaevede(kommende) {
     const stjerne = info.antal ? `<span class="hilsen-antal klik" title="Klik og se fødselsdagskortet" onclick="visKort('${encodeURIComponent(hilsenTilNoegle(k))}')">⭐ ${info.antal}</span>` : '';
     // Knap til fødselsdagskortet, så alle kan se, hvem der har sendt en hilsen
     const kortKnap = info.antal ? `<button class="kort-knap" onclick="visKort('${encodeURIComponent(hilsenTilNoegle(k))}')">🎉 Se fødselsdagskort</button>` : '';
-    // Dagen før og på dagen kan man skrive en hilsen — men kun hvis personen har en mail
+    // Dagen før og på dagen kan man skrive en hilsen. Har personen ingen mail, kommer hilsenen kun på fødselsdagskortet (8-12-2026).
     let knap = '';
     k.vindue = hilsenVindue(k.dato);
-    if (k.email && (k.vindue === "foer" || k.vindue === "dag")) knap = hilsenKnapHtml(k, info);
+    if (k.vindue === "foer" || k.vindue === "dag") knap = hilsenKnapHtml(k, info);
     raekker.push({ dato: k.dato, html: `
       <div class="fremh-row">
         <div class="fremh-dato">${datoTekst}</div>
@@ -1071,7 +1071,8 @@ function hilsenKnapHtml(k, info){
   if (info.fraMig || hilsenSendtIdag(k)) return `<button class="hilsen-knap sendt" disabled>✓ Hilsen sendt</button>`;
   if (info.antal >= HILSEN_MAX) return `<span class="hilsen-max">${HILSEN_MAX} hilsner nået</span>`;
   const tekst = k.vindue === "efter" ? "✍️ Skriv forsinket hilsen" : "✍️ Skriv hilsen";
-  const titel = k.vindue === "foer" ? ' title="Hilsenen bliver sendt på selve fødselsdagen"' : '';
+  const titel = !k.email ? ' title="Ingen mail i kartoteket – hilsenen kommer på fødselsdagskortet på hjemmesiden"'
+    : k.vindue === "foer" ? ' title="Hilsenen bliver sendt på selve fødselsdagen"' : '';
   return `<button class="hilsen-knap" id="hilsen-knap-${i}"${titel} onclick="aabnHilsen(${i})">${tekst}</button>`;
 }
 
@@ -1326,6 +1327,7 @@ window.aabnHilsen = function(i){
   document.getElementById("hilsen-hvornaar").textContent =
     k.vindue === "foer" ? "📅 Hilsenen bliver gemt og sendt på selve fødselsdagen om morgenen." :
     k.vindue === "efter" ? "⏰ Hilsenen bliver sendt som en forsinket fødselsdagshilsen." : "";
+  if (!k.email && !k.test) document.getElementById("hilsen-hvornaar").textContent = "📭 " + k.navn + " har ingen mail i kartoteket. Din hilsen kommer på fødselsdagskortet her på hjemmesiden.";
   document.getElementById("hilsen-tekst").value = "";
   document.getElementById("hilsen-slut").value = "Mange fødselsdagshilsner fra";
   document.getElementById("hilsen-fra").textContent = MIT_NAVN_HILSEN;
@@ -1370,6 +1372,22 @@ window.sendHilsen = async function(){
     fra: MIT_NAVN_HILSEN.slice(0, 60), fra_nr: MIT_NR_HILSEN,
     besked: tekst.slice(0, 500), sendt: Date.now()
   };
+  // Ingen mail i kartoteket: hilsenen gemmes kun og vises på fødselsdagskortet (⭐) på hjemmesiden
+  if (!k.email && !k.test) {
+    try {
+      await addDoc(collection(db, "hilsener"), Object.assign(hilsenDok, { uden_mail: true }));
+      try { localStorage.setItem(hilsenNoegle(k), "1"); } catch(e) {}
+      st.style.color = "#155724"; st.textContent = "✅ Din hilsen er gemt på " + k.navn + "s fødselsdagskort. " + k.navn + " har ingen mail i kartoteket, så hilsenen kan ses på hjemmesiden.";
+      const rkKnap = document.getElementById("hilsen-knap-" + hilsenValgt);
+      if (rkKnap) { rkKnap.textContent = "✓ Hilsen sendt"; rkKnap.classList.add("sendt"); rkKnap.disabled = true; }
+      setTimeout(lukHilsen, 3500);
+    } catch(e) {
+      console.log("Hilsen-fejl:", e);
+      st.style.color = "#c0392b"; st.textContent = "Hilsenen kunne ikke gemmes. Prøv igen.";
+      knap.disabled = false;
+    }
+    return;
+  }
   // Dagen før: hilsenen gemmes og sendes af serveren på selve dagen (sendPlanlagteHilsner)
   if (k.vindue === "foer" && !k.test) {
     try {
