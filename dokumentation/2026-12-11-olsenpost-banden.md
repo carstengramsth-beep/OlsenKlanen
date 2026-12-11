@@ -10,3 +10,5 @@
 - Første brug: oplægget »Medlemskab i OlsenKlanen – vi har brug for klare regler« (kun til de 5).
 - **Genvej med færdig besked:** `meddelelser.html?gruppe=banden&emne=…&tekst=…` åbner »Send mail til medlem« med de 5 valgt og emne + tekst udfyldt. Carsten trykker kun Send (+ PIN).
   **Teksten ligger kun i linket** – aldrig i en fil i repoet, for hjemmesiden er offentlig (GitHub Pages). Login husker genvejen (`login.html?videre=…`).
+- **Fejl rettet (11-12-2026):** Carsten fik »Kun postansvarlige …«, selv om han er 8-B. OlsenPost læste et gammelt medlemsnummer fra fanen (sessionStorage) før det nye login (localStorage).
+  Nu vinder det seneste login, nummeret gøres til store bogstaver, og beskeden viser, hvilket nummer siden ser – med »log ind igen« (kladden gemmes).
