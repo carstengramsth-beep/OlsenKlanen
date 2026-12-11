@@ -876,7 +876,7 @@
     let maal = "forside.html";
     try {
       const v = new URLSearchParams(location.search).get("videre") || "";
-      if (/^[a-z0-9\-]+\.html(\?[\w=&%.\-]*)?$/i.test(v)) maal = v;   // også med genvej, fx meddelelser.html?kladde=…
+      if (/^[a-z0-9\-]+\.html(\?[^\s<>"'#]*)?$/i.test(v) && !/^javascript/i.test(v)) maal = v;   // også med genvej, fx meddelelser.html?gruppe=banden&emne=…
     } catch(e) {}
     videreTil(maal);
   }
