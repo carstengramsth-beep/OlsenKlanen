@@ -145,7 +145,8 @@ try {
     if (navn)   sessionStorage.setItem("ok_navn", navn);
     if (nr)     sessionStorage.setItem("ok_nr", nr);
   } else {
-    window.location.href = "login.html";
+    // Efter login: tilbage hertil med samme genvej (fx ?kladde=…)
+    window.location.href = "login.html?videre=" + encodeURIComponent("meddelelser.html" + location.search);
   }
 } catch(e) {}
 </script>
@@ -1302,7 +1303,7 @@ window.ryddKladde = function(){
 
 function genskabKladdeHvisIngenLink(){
   const param = new URLSearchParams(window.location.search);
-  if (param.get("husstand") || param.get("emne") || param.get("brev") || SKABELON) return; // et link har altid forrang
+  if (param.get("husstand") || param.get("emne") || param.get("brev") || param.get("kladde") || SKABELON) return; // et link har altid forrang
   try {
     const raa = localStorage.getItem(KLADDE_NOEGLE);
     if (!raa) return;
@@ -2424,8 +2425,30 @@ window.gemVagtDato = async function(nr){
   tegnVagtplan();
 };
 
+/* ── Genvej med færdig kladde: meddelelser.html?kladde=<id> (11-12-2026) ──
+   Teksten ligger i olsenpost-kladder/<id>.json: { "emne", "tekst", "til": "banden" }.
+   Siden åbner »Send mail til medlem« med modtagere, emne og tekst udfyldt – man trykker kun Send. */
+async function aabnGenvejsKladde(){
+  const id = START_PARAM.get("kladde") || "";
+  if (!/^[a-z0-9\-]+$/i.test(id)) return;
+  try {
+    const k = await (await fetch("olsenpost-kladder/" + id + ".json?t=" + Date.now())).json();
+    visFane("send");
+    if (k.til === "banden") await window.vaelgBandenMail();
+    if (k.emne) document.getElementById("emne").value = k.emne;
+    if (k.tekst) document.getElementById("tekst-mail").value = k.tekst;
+    const oi = document.getElementById("ogsaa-intern"); if (oi) oi.checked = true;
+    const boks = document.createElement("div");
+    boks.style.cssText = "background:#fff7d6;border:2px solid #c89e3c;border-radius:8px;padding:10px 14px;margin:0 0 12px;font-size:15px;color:#2c3e1f;";
+    boks.innerHTML = "✅ <b>Klar til afsendelse.</b> Modtagere, emne og tekst er udfyldt" + (k.til === "banden" ? " (OlsenBanden – de 5)" : "") +
+      ". Læs teksten igennem, og tryk så på <b>Send</b> nederst. Den sendes som mail og som intern besked, og en kopi lægges i postkassen.";
+    const o = document.getElementById("send-overskrift"); if (o) o.after(boks);
+    if (window.gemKladde) window.gemKladde();
+  } catch(e) { console.log("Genvejs-kladde:", e); alert("Genvejen kunne ikke åbnes. Prøv igen, eller skriv beskeden selv."); }
+}
+
 /* ── Start ── */
-hentModtagere();
+hentModtagere().then(aabnGenvejsKladde);
 lytIndbakke();
 lytSendt();
 if (ER_POSTANSVARLIG) lytArkivSendt();

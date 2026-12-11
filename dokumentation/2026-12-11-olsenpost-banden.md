@@ -8,3 +8,5 @@
 - Ét tryk på send: mail fra post@olsenklanen.dk til hver af de 5 + én intern besked til alle 5 (ingen 500-tegns-grænse her) +
   **kopi til postkassen** post@olsenklanen.dk (»[Kopi] emne« med modtagerliste). Kopien sendes ved alle almindelige mails (ikke velkomstbreve).
 - Første brug: oplægget »Medlemskab i OlsenKlanen – vi har brug for klare regler« (kun til de 5).
+- **Genvej med færdig kladde:** `meddelelser.html?kladde=<id>` åbner »Send mail til medlem« med modtagere (`til: "banden"`), emne og tekst fra `olsenpost-kladder/<id>.json`. Carsten trykker kun Send (+ PIN). Se `olsenpost-kladder/README.md`.
+  Login husker nu genvejen (`login.html?videre=meddelelser.html?kladde=…`).
