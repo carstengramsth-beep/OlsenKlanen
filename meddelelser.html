@@ -212,7 +212,7 @@ try {
 
       <div id="modtager-valg-sektion">
       <label for="sog-mail">Til hvem? (søg på navn)</label>
-      <input type="text" id="sog-mail" class="felt" placeholder="Søg på navn …" oninput="filtrerMail()" autocomplete="off">
+      <input type="search" id="sog-mail" name="sog-mail-navn" class="felt" placeholder="Søg på navn …" oninput="filtrerMail()" autocomplete="off" data-lpignore="true" data-form-type="other">
       <div style="display:flex; gap:8px; margin-top:8px;">
         <button type="button" class="knap lille" onclick="vaelgAlleMail()">☑️ Vælg alle</button>
         <button type="button" class="knap lille" style="background:#8b1e1e;" onclick="vaelgBandenMail()" title="Kurt, Karin, Tommy, Sanne og Carsten – mail og intern besked på én gang">👥 Vælg OlsenBanden (de 5)</button>
@@ -2434,6 +2434,10 @@ async function aabnGenvejsBesked(){
   try {
     visFane("send");
     if (gruppe === "banden") await window.vaelgBandenMail();
+    // Browseren kan selv skrive et login-nummer i søgefeltet – tøm det, så listen ikke forvirrer
+    const sog = document.getElementById("sog-mail");
+    if (sog && sog.value) { sog.value = ""; if (window.filtrerMail) window.filtrerMail(); }
+    setTimeout(() => { if (sog && sog.value) { sog.value = ""; if (window.filtrerMail) window.filtrerMail(); } }, 1500);
     if (START_PARAM.get("emne")) document.getElementById("emne").value = START_PARAM.get("emne");
     if (tekst) document.getElementById("tekst-mail").value = tekst;
     const oi = document.getElementById("ogsaa-intern"); if (oi) oi.checked = true;
