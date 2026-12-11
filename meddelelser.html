@@ -138,7 +138,8 @@ textarea:focus { outline: none; border-color: #2d5016; }
 
 <script>
 try {
-  function hent(navn){ return sessionStorage.getItem(navn) || localStorage.getItem(navn) || ""; }
+  // Det seneste login (localStorage) vinder over en gammel værdi i denne fane (sessionStorage) – 11-12-2026
+  function hent(navn){ return localStorage.getItem(navn) || sessionStorage.getItem(navn) || ""; }
   const niveau = hent("ok_niveau"), navn = hent("ok_navn"), nr = hent("ok_nr");
   if (niveau || navn || nr) {
     if (niveau) sessionStorage.setItem("ok_niveau", niveau);
@@ -488,8 +489,8 @@ const storage = getStorage(app);
 // De 5 postansvarlige (medlemsnumre)
 const POSTANSVARLIGE = ["8-B", "19-A", "22-B", "23-B", "48-B"];
 
-function hent(n){ return sessionStorage.getItem(n) || localStorage.getItem(n) || ""; }
-const MIT_NR   = hent("ok_nr");
+function hent(n){ return localStorage.getItem(n) || sessionStorage.getItem(n) || ""; }
+const MIT_NR   = hent("ok_nr").trim().toUpperCase();
 const MIT_NAVN = hent("ok_navn") || ("Medlem " + MIT_NR);
 const ER_POSTANSVARLIG = POSTANSVARLIGE.includes(MIT_NR);
 // Vis tydeligt, hvem siden tror man er (fx hvis en anden i husstanden har logget ind på samme computer)
@@ -1401,7 +1402,13 @@ window.nulstilAlleIntern = function(){
 
 /* ════════ SEND RIGTIG MAIL via EmailJS ════════ */
 window.sendMail = async function(){
-   if (!ER_POSTANSVARLIG) { alert("Kun postansvarlige kan sende mails til medlemmer."); return; }
+   if (!ER_POSTANSVARLIG) {
+     if (confirm("Siden ser dig som medlem nr. " + (MIT_NR || "?") + " (" + MIT_NAVN + ").\nKun de 5 postansvarlige (" + POSTANSVARLIGE.join(", ") + ") kan sende mail.\n\nVil du logge ind igen med dit eget nummer? Din besked bliver gemt.")) {
+       try { gemKladde(); sessionStorage.removeItem("ok_nr"); sessionStorage.removeItem("ok_navn"); sessionStorage.removeItem("ok_niveau"); localStorage.removeItem("ok_nr"); localStorage.removeItem("ok_navn"); localStorage.removeItem("ok_niveau"); } catch(e) {}
+       location.href = "login.html?videre=" + encodeURIComponent("meddelelser.html" + location.search);
+     }
+     return;
+   }
    if (window._mailSender) { alert("Vent – mailen er ved at blive sendt. Tryk ikke igen."); return; }
   const emne = document.getElementById("emne").value.trim();
   const personligTekst = document.getElementById("tekst-mail").value.trim();
