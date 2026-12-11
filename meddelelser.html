@@ -214,6 +214,7 @@ try {
       <input type="text" id="sog-mail" class="felt" placeholder="Søg på navn …" oninput="filtrerMail()" autocomplete="off">
       <div style="display:flex; gap:8px; margin-top:8px;">
         <button type="button" class="knap lille" onclick="vaelgAlleMail()">☑️ Vælg alle</button>
+        <button type="button" class="knap lille" style="background:#8b1e1e;" onclick="vaelgBandenMail()" title="Kurt, Karin, Tommy, Sanne og Carsten – mail og intern besked på én gang">👥 Vælg OlsenBanden (de 5)</button>
         <button type="button" class="knap lille grå" onclick="nulstilAlleMail()">✕ Fravælg alle</button>
       </div>
       <div class="modtager-liste" id="modtager-liste-mail">
@@ -312,6 +313,11 @@ try {
       <h2>📚 Informationer til hele OlsenKlanen</h2>
       <p id="info-intro" style="margin:0 0 8px;"></p>
       <div class="status" id="info-status" style="display:none;"></div>
+      <div style="background:#fdf3f3;border:1px solid #d9a3a3;border-radius:8px;padding:10px 14px;margin:6px 0 12px;">
+        <b>👥 Skriv til OlsenBanden (de 5)</b><br>
+        <span style="font-size:14px;color:#555;">Et oplæg eller en besked kun til Kurt, Karin, Tommy, Sanne og Carsten. Den sendes både som mail fra post@olsenklanen.dk og som intern besked – med ét tryk. En kopi lægges i postkassen.</span><br>
+        <button type="button" class="knap lille" style="background:#8b1e1e;margin-top:8px;" onclick="skrivTilBanden()">✍️ Skriv til OlsenBanden</button>
+      </div>
       <div id="info-klar"></div>
       <div id="info-liste"><div class="indlaeser">Henter informationer …</div></div>
     </div>
@@ -1345,6 +1351,29 @@ window.vaelgAlleMail = function(){
   tegnValgte("mail");
   gemKladde();
 };
+// 👥 OlsenBanden (de 5) som én gruppe: vælger præcis de 5 (også afsenderen selv), med mail fra kartoteket (11-12-2026)
+window.vaelgBandenMail = async function(){
+  const banden = window.hentOlsenbanden ? await window.hentOlsenbanden() : (window.OLSENBANDEN || []);
+  valgteMail.clear();
+  const mangler = [];
+  banden.forEach(b => {
+    const m = alleModtagere.find(x => x.nr === b.nr) || alleModtagere.find(x => x.navn.toLowerCase() === String(b.navn || "").toLowerCase());
+    const email = (m && m.email) || b.email || b.reserveEmail || "";
+    if (!email) { mangler.push(b.fornavn || b.navn); return; }
+    valgteMail.set((m && m.nr) || b.nr, { navn: (m && m.navn) || b.navn, email });
+  });
+  document.querySelectorAll('#modtager-liste-mail input[type=checkbox]').forEach(cb => cb.checked = valgteMail.has(cb.dataset.nr));
+  const oi = document.getElementById("ogsaa-intern"); if (oi) oi.checked = true;
+  tegnValgte("mail");
+  gemKladde();
+  if (mangler.length) alert("Ingen mail fundet for: " + mangler.join(", "));
+};
+window.skrivTilBanden = async function(){
+  visFane("send");
+  await window.vaelgBandenMail();
+  const e = document.getElementById("emne"); if (e) e.focus();
+  document.getElementById("valgte-boks-mail").scrollIntoView({ behavior: "smooth", block: "center" });
+};
 window.nulstilAlleMail = function(){
   valgteMail.clear();
   document.querySelectorAll('#modtager-liste-mail input[type=checkbox]').forEach(cb => cb.checked = false);
@@ -1493,6 +1522,18 @@ window.sendMail = async function(){
       fejl++;
     }
     fd.status("📨", "Sender …", "Sendt til " + (sendt + fejl) + " af " + antalModt + ".<br><b>Tryk ikke igen, og luk ikke siden.</b>");
+  }
+  // 📥 Kopi til postkassen post@olsenklanen.dk, så mailen også ligger gemt dér (ikke velkomstbreve – de har PIN-koder)
+  if (sendt > 0 && !erVelkomst && emailJSKlar && EMAILJS_PUBLIC_KEY !== "INDSÆT_PUBLIC_KEY_HER" && ![...valgteMail.values()].some(d => String(d.email || "").toLowerCase() === "post@olsenklanen.dk")) {
+    try {
+      const modtListe = [...valgteMail.values()].filter(d => d.email).map(d => d.navn + " <" + d.email + ">").join("\n");
+      await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, {
+        to_email: "post@olsenklanen.dk", to_name: "OlsenKlanen", from_name: afsenderVist, reply_to: "post@olsenklanen.dk",
+        subject: "[Kopi] " + emne,
+        message: "📥 Kopi til postkassen. Sendt til:\n" + modtListe + "\n\n---\n\n" + beskedMedSignatur,
+        afsender_navn: afsenderNavn, name: afsenderNavn
+      });
+    } catch(e) { console.log("Kopi til postkassen fejlede:", e); }
   }
   // 💬 Også som intern besked (aldrig velkomstbrevet – det indeholder PIN-koder)
   let internTekst = "";
