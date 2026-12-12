@@ -12,3 +12,5 @@
   **Teksten ligger kun i linket** – aldrig i en fil i repoet, for hjemmesiden er offentlig (GitHub Pages). Login husker genvejen (`login.html?videre=…`).
 - **Fejl rettet (11-12-2026):** Carsten fik »Kun postansvarlige …«, selv om han er 8-B. OlsenPost læste et gammelt medlemsnummer fra fanen (sessionStorage) før det nye login (localStorage).
   Nu vinder det seneste login, nummeret gøres til store bogstaver, og beskeden viser, hvilket nummer siden ser – med »log ind igen« (kladden gemmes).
+- **12-12-2026 (venter på/efter Carstens ja):** Beskeder mellem OlsenBanden (intern besked med `kilde: "mail"`, alle modtagere blandt de 5) vises også under **🆕 Nye mails** hos de 5 – blandet med de øvrige mails efter tid, nyeste øverst, mærket »👥 OlsenBanden«. »📖 Åbn og læs« markerer den som læst (`set_af`), og den flytter til **👁 Læste mails**. Tallet på »Nye mails« tæller dem med.
+- Fanen **💬 Intern besked** har nu et rødt tal med antal ikke læste interne beskeder (`badge-intern`).

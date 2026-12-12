@@ -192,7 +192,7 @@ try {
     <button class="fane" id="fane-arkiv" onclick="visFane('arkiv')" style="display:none">🗄️ Arkiv</button>
     <button class="fane" id="fane-ikkeleveret" onclick="visFane('ikkeleveret')" style="display:none">⚠️ Ikke leveret <span class="badge" id="badge-ikkeleveret" style="display:none">0</span></button>
     <button class="fane" id="fane-info" onclick="visFane('info')">📚 Informationer</button>
-    <button class="fane" id="fane-intern" onclick="visFane('intern')">💬 Intern besked</button>
+    <button class="fane" id="fane-intern" onclick="visFane('intern')">💬 Intern besked <span class="badge" id="badge-intern" style="display:none" title="Ikke læst">0</span></button>
     <button class="fane" id="fane-vagt" onclick="visFane('vagt')" style="display:none">📅 Postvagt</button>
     <button class="fane" id="fane-hjaelp" onclick="visFane('hjaelp')">❓ Sådan virker det</button>
   </div>
@@ -1880,7 +1880,7 @@ window.aabnOgLaes = async function(id, knap){
 };
 
 function opdaterUlaestVarsel(){
-  const antal = ulaesteIndkomne().length;
+  const antal = ulaesteIndkomne().length + (typeof internData !== "undefined" ? internData.filter(m => erBandenBesked(m) && !erSetIntern(m)).length : 0);
   const badge = document.getElementById("badge-ny");
   if (antal > 0) { badge.style.display = "inline-block"; badge.textContent = antal; }
   else badge.style.display = "none";
@@ -1988,12 +1988,43 @@ function tegnLaestKort(m){
     </div>`;
 }
 
+// 👥 Beskeder mellem OlsenBanden (de 5) vises også under »Nye mails« / »Læste mails« hos de 5 (12-12-2026)
+function erBandenBesked(m){
+  const til = m.til || [];
+  return ER_POSTANSVARLIG && m.kilde === "mail" && til.length > 1 && til.every(n => POSTANSVARLIGE.includes(n)) && POSTANSVARLIGE.includes(m.fra_nr);
+}
+const aabneBanden = new Set();
+function bandenKort(m, ny){
+  const aaben = ny ? aabneBanden.has(m.id) : true;
+  return `
+    <div class="mail-kort${ny ? ' ulaest' : ''}" id="banden-${enc(m.id)}">
+      <div class="mail-top">
+        <span class="mail-fra">${ny ? '<span class="ny-maerke">🆕 Ny</span>' : ''}<span style="background:#8b1e1e;color:#fff;border-radius:10px;padding:1px 8px;font-size:12px;margin-right:6px;">👥 OlsenBanden</span>${escHtml(m.fra_navn || "")}</span>
+        <span class="mail-tid">${tidTekst(m.sendt)}</span>
+      </div>
+      <div style="font-size:13px;color:#666;">Til: ${escHtml((m.til_navne || []).join(", "))} · sendt som mail og intern besked</div>
+      ${aaben ? `<div class="mail-tekst">${escHtml(m.tekst || "")}</div>` : `<div class="mail-status ikke-besvaret">🔴 Ikke læst endnu</div>`}
+      <div class="mail-handlinger">
+        ${ny && !aaben ? `<button class="knap lille" onclick="aabnBanden('${enc(m.id)}')">📖 Åbn og læs</button>` : ""}
+        <a class="knap lille grå" href="meddelelser.html?fane=intern&ny=${enc(m.id)}" style="text-decoration:none;">💬 Se under Intern besked</a>
+      </div>
+    </div>`;
+}
+window.aabnBanden = function(id){
+  aabneBanden.add(id);
+  updateDoc(doc(db, "olsenpost", id), { set_af: arrayUnion(MIT_NR) }).catch(e => console.log("Kunne ikke markere som læst:", e));
+  tegnIndbakke();
+};
+function bandenNye(){ return (typeof internData !== "undefined" ? internData : []).filter(m => erBandenBesked(m) && (!erSetIntern(m) || aabneBanden.has(m.id))); }
+function bandenLaeste(){ return (typeof internData !== "undefined" ? internData : []).filter(m => erBandenBesked(m) && erSetIntern(m) && !aabneBanden.has(m.id)); }
+const tidAf = x => x._banden ? tidMs(x.sendt, x.sendt_lokal) : tidMs(x.modtaget, x.modtaget_lokal);
+
 function tegnIndbakke(){
   const elNye = document.getElementById("indbakke-liste");
   const elLaest = document.getElementById("laest-liste");
   const synlige = indbakkeData.filter(m => !m.arkiveret);
-  const nye = synlige.filter(m => !erLaest(m));
-  const laeste = synlige.filter(m => erLaest(m));
+  const nye = synlige.filter(m => !erLaest(m)).concat(bandenNye().map(m => ({ ...m, _banden: true }))).sort((a, b) => tidAf(b) - tidAf(a));
+  const laeste = synlige.filter(m => erLaest(m)).concat(bandenLaeste().map(m => ({ ...m, _banden: true }))).sort((a, b) => tidAf(b) - tidAf(a));
 
   // Gem åbne svar-felter og det, der er skrevet, så intet går tabt, når listen tegnes igen
   const gemt = {};
@@ -2004,10 +2035,10 @@ function tegnIndbakke(){
   });
 
   elNye.innerHTML = nye.length
-    ? nye.map(tegnUlaestKort).join("")
+    ? nye.map(m => m._banden ? bandenKort(m, true) : tegnUlaestKort(m)).join("")
     : '<div class="tom">✅ Ingen nye mails. Alle mails er læst.<br><br>Se dem under fanen "👁 Læste mails".</div>';
   elLaest.innerHTML = laeste.length
-    ? laeste.map(tegnLaestKort).join("")
+    ? laeste.map(m => m._banden ? bandenKort(m, false) : tegnLaestKort(m)).join("")
     : '<div class="tom">Ingen læste mails endnu.</div>';
 
   Object.entries(gemt).forEach(([id, g]) => {
@@ -2270,6 +2301,11 @@ function lytIntern(){
       return tb - ta;
     });
     if (document.getElementById("omr-intern").style.display !== "none") tegnIntern();
+    // Rødt tal på fanen »💬 Intern besked«: antal ikke læste
+    const bi = document.getElementById("badge-intern"), ul = internData.filter(m => !erSetIntern(m)).length;
+    if (bi) { bi.style.display = ul ? "inline-block" : "none"; bi.textContent = ul; }
+    // OlsenBanden-beskeder står også under »Nye mails«
+    try { opdaterUlaestVarsel(); tegnIndbakke(); } catch(e) {}
   });
 }
 
