@@ -250,6 +250,8 @@ exports.tjekIndkommendeMail = onSchedule(
   async () => {
     // Fødselsdagshilsner skrevet dagen før sendes på selve dagen (fejl her stopper ikke mail-tjekket)
     try { await sendPlanlagteHilsner(); } catch (e) { console.log("Planlagte hilsner fejlede:", e && e.message); }
+    // Foreningens egen hilsen til alle med fødselsdag i dag (Carstens beslutning 26-12-2026)
+    try { await sendForeningensHilsner(); } catch (e) { console.log("Foreningens hilsner fejlede:", e && e.message); }
     // Brevkort til alle medlemmer (sat i kø fra kort.html af en postansvarlig)
     try { await sendBrevkort(); } catch (e) { console.log("Brevkort fejlede:", e && e.message); }
     // Billeder til kort, der venter på godkendelse: ryk de næste godkendere, hvis det trækker ud
@@ -484,6 +486,81 @@ async function sendPlanlagteHilsner() {
         await d.ref.update({ mail_fejl: String(e && e.message || e).slice(0, 300) });
       }
     }
+}
+
+/**
+ * Foreningens hilsen på selve fødselsdagen (Carstens beslutning 26-12-2026).
+ * Alle aktive medlemmer med fødselsdag i dag får en hilsen fra OlsenKlanen,
+ * fra kl. 7 dansk tid. Hilsenen gemmes i "hilsener" (fra "OlsenKlanen"), så den
+ * altid står på fødselsdagskortet – også for dem uden mail. Har personen en mail
+ * (egen, husstandens eller mor/fars for børn), sendes hilsenen også som mail.
+ * Dokumentets id er fast (forening_<år>_<fornavn>_<fødselsdato>), og det
+ * oprettes FØR mailen sendes, så ingen får to hilsner. De personlige hilsner
+ * fra medlemmerne kommer oven i.
+ */
+async function sendForeningensHilsner() {
+  const db = getFirestore();
+  const nu = new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Copenhagen" }));
+  if (nu.getHours() < 7) return;
+  const aar = nu.getFullYear();
+  const mmdd = String(nu.getMonth() + 1).padStart(2, "0") + "-" + String(nu.getDate()).padStart(2, "0");
+  const foerste = v => (String(v || "").split(/[\/;,\s]+/).find(x => x.includes("@")) || "").trim();
+
+  const membres = await db.collection("membres").get();
+  const idag = [];
+  membres.forEach(d => {
+    const fam = d.data();
+    (fam.familiemedlemmer || []).forEach(p => {
+      if (p.status === "afdød" || p.status === "udmeldt") return;
+      const fd = String(p.foedselsdato || "");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(fd) || fd.slice(5) !== mmdd) return;
+      const fornavn = (p.fornavn || String(p.navn || "").trim().split(/\s+/)[0] || "").trim();
+      if (!fornavn) return;
+      // Samme mail-regel som de personlige hilsner
+      let mail = foerste(p.email), viaForaelder = false;
+      if (!mail && p.rolle !== "barn") mail = foerste(fam.email);
+      if (!mail && p.rolle === "barn") {
+        const voksne = (fam.familiemedlemmer || []).filter(x => x !== p && x.rolle !== "barn" && x.status !== "afdød" && x.status !== "udmeldt" && foerste(x.email));
+        voksne.sort((a, b) => (b.dataansvarlig ? 1 : 0) - (a.dataansvarlig ? 1 : 0));
+        mail = (voksne[0] && foerste(voksne[0].email)) || foerste(fam.email);
+        viaForaelder = !!mail;
+      }
+      idag.push({ fornavn, fd, alder: aar - parseInt(fd.slice(0, 4)), mail, viaForaelder });
+    });
+  });
+  if (!idag.length) return;
+
+  let transport = null;
+  for (const x of idag) {
+    const ref = db.collection("hilsener").doc(("forening_" + aar + "_" + x.fornavn + "_" + x.fd).replace(/[\/\s]+/g, "-"));
+    const besked = "Kære " + x.fornavn + "\n\nStort tillykke med de " + x.alder + " år! Vi håber, du får en rigtig dejlig dag.\n\nKærlig hilsen fra hele familien i OlsenKlanen";
+    try {
+      await ref.create({
+        til: x.fornavn, tilNoegle: aar + "|" + x.fornavn + "|" + x.fd, aar,
+        fra: "OlsenKlanen", fra_nr: "", besked, sendt: Date.now(), forening: true,
+        mail_sendt: false, uden_mail: !x.mail
+      });
+    } catch (e) { continue; }   // findes allerede: hilsenen er givet
+    if (!x.mail) continue;
+    try {
+      if (!transport) transport = nodemailer.createTransport({
+        host: "smtp.simply.com", port: 587, secure: false,
+        auth: { user: "post@olsenklanen.dk", pass: imapAdgangskode.value() }
+      });
+      await transport.sendMail({
+        from: { name: "OlsenKlanen", address: "post@olsenklanen.dk" },
+        to: x.mail,
+        subject: "🎂 Tillykke med fødselsdagen, " + x.fornavn + "!",
+        text: besked + "\n\n---\n"
+          + (x.viaForaelder ? "Hilsenen er sendt til jer som forældre, fordi " + x.fornavn + " ikke har sin egen mail i OlsenKlanens kartotek. Giv den gerne videre. 🎂\n" : "")
+          + "Se fødselsdagskortet og hilsner fra familien på olsenklanen.dk\nFamilieforeningen OlsenKlanen · olsenklanen.dk"
+      });
+      await ref.update({ mail_sendt: true, mail_sendt_tid: FieldValue.serverTimestamp() });
+    } catch (e) {
+      console.log("Kunne ikke sende foreningens hilsen", ref.id, e && e.message);
+      await ref.update({ mail_fejl: String(e && e.message || e).slice(0, 300) });
+    }
+  }
 }
 
 /**
