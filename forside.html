@@ -1068,7 +1068,10 @@ function datoStreng(d){ return d.getFullYear() + "-" + String(d.getMonth() + 1).
 // Knap til at skrive hilsen (eller "sendt" / "100 nået")
 function hilsenKnapHtml(k, info){
   const i = hilsenModtagere.push(k) - 1;
-  if (info.fraMig || hilsenSendtIdag(k)) return `<button class="hilsen-knap sendt" disabled>✓ Hilsen sendt</button>`;
+  if (info.fraMig) return `<button class="hilsen-knap sendt" disabled>✓ Hilsen sendt</button>`;
+  // Mailen er sendt, men hilsenen kom ikke på kortet (26-12-2026, Valde): lad den komme på kortet uden ny mail
+  if (hilsenSendtIdag(k) && !MIT_NR_HILSEN) return `<button class="hilsen-knap sendt" disabled>✓ Hilsen sendt</button>`;
+  if (hilsenSendtIdag(k)) { k.kunKort = true; return `<button class="hilsen-knap" id="hilsen-knap-${i}" title="Din mail er sendt, men hilsenen kom ikke på fødselsdagskortet" onclick="aabnHilsen(${i})">⭐ Sæt hilsen på kortet</button>`; }
   if (info.antal >= HILSEN_MAX) return `<span class="hilsen-max">${HILSEN_MAX} hilsner nået</span>`;
   const tekst = k.vindue === "efter" ? "✍️ Skriv forsinket hilsen" : "✍️ Skriv hilsen";
   const titel = !k.email ? ' title="Ingen mail i kartoteket – hilsenen kommer på fødselsdagskortet på hjemmesiden"'
@@ -1328,6 +1331,7 @@ window.aabnHilsen = function(i){
     k.vindue === "foer" ? "📅 Hilsenen bliver gemt og sendt på selve fødselsdagen om morgenen." :
     k.vindue === "efter" ? "⏰ Hilsenen bliver sendt som en forsinket fødselsdagshilsen." : "";
   if (!k.email && !k.test) document.getElementById("hilsen-hvornaar").textContent = "📭 " + k.navn + " har ingen mail i kartoteket. Din hilsen kommer på fødselsdagskortet her på hjemmesiden.";
+  if (k.kunKort) document.getElementById("hilsen-hvornaar").textContent = "⭐ Din mail til " + k.navn + " er sendt. Skriv hilsenen igen, så den også kommer på fødselsdagskortet. Der bliver ikke sendt en ny mail.";
   document.getElementById("hilsen-tekst").value = "";
   document.getElementById("hilsen-slut").value = "Mange fødselsdagshilsner fra";
   document.getElementById("hilsen-fra").textContent = MIT_NAVN_HILSEN;
@@ -1373,11 +1377,11 @@ window.sendHilsen = async function(){
     besked: tekst.slice(0, 500), sendt: Date.now()
   };
   // Ingen mail i kartoteket: hilsenen gemmes kun og vises på fødselsdagskortet (⭐) på hjemmesiden
-  if (!k.email && !k.test) {
+  if ((!k.email || k.kunKort) && !k.test) {
     try {
-      await addDoc(collection(db, "hilsener"), Object.assign(hilsenDok, { uden_mail: true }));
+      await addDoc(collection(db, "hilsener"), Object.assign(hilsenDok, k.kunKort ? { kun_kort: true } : { uden_mail: true }));
       try { localStorage.setItem(hilsenNoegle(k), "1"); } catch(e) {}
-      st.style.color = "#155724"; st.textContent = "✅ Din hilsen er gemt på " + k.navn + "s fødselsdagskort. " + k.navn + " har ingen mail i kartoteket, så hilsenen kan ses på hjemmesiden.";
+      st.style.color = "#155724"; st.textContent = "✅ Din hilsen er gemt på " + k.navn + "s fødselsdagskort." + (k.kunKort ? "" : " " + k.navn + " har ingen mail i kartoteket, så hilsenen kan ses på hjemmesiden.");
       const rkKnap = document.getElementById("hilsen-knap-" + hilsenValgt);
       if (rkKnap) { rkKnap.textContent = "✓ Hilsen sendt"; rkKnap.classList.add("sendt"); rkKnap.disabled = true; }
       setTimeout(lukHilsen, 3500);
@@ -1425,10 +1429,18 @@ window.sendHilsen = async function(){
       return;
     }
     try { localStorage.setItem(hilsenNoegle(k), "1"); } catch(e) {}
-    // Tæl hilsenen (giver ⭐ og antal ved navnet — også i medlemskartoteket)
-    try {
-      await addDoc(collection(db, "hilsener"), hilsenDok);
-    } catch(e) { console.log("Kunne ikke tælle hilsenen:", e); }
+    // Tæl hilsenen (giver ⭐ og antal ved navnet — også i medlemskartoteket). Prøv igen én gang, hvis det fejler.
+    let gemt = false;
+    for (let forsoeg = 0; forsoeg < 2 && !gemt; forsoeg++) {
+      try { await addDoc(collection(db, "hilsener"), hilsenDok); gemt = true; }
+      catch(e) { console.log("Kunne ikke tælle hilsenen:", e); }
+    }
+    if (!gemt) {
+      st.style.color = "#b8860b"; st.textContent = "✅ Mailen er sendt til " + k.navn + ". Men hilsenen kom ikke på fødselsdagskortet. Tryk på »⭐ Sæt hilsen på kortet« bagefter.";
+      if (sidsteKommende) setTimeout(() => renderFremhaevede(sidsteKommende), 200);
+      setTimeout(lukHilsen, 6000);
+      return;
+    }
     st.style.color = "#155724"; st.textContent = "✅ Din hilsen er sendt til " + k.navn + ".";
     const rkKnap = document.getElementById("hilsen-knap-" + hilsenValgt);
     if (rkKnap) { rkKnap.textContent = "✓ Hilsen sendt"; rkKnap.classList.add("sendt"); rkKnap.disabled = true; }
