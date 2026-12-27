@@ -252,6 +252,7 @@ exports.tjekIndkommendeMail = onSchedule(
     try { await sendPlanlagteHilsner(); } catch (e) { console.log("Planlagte hilsner fejlede:", e && e.message); }
     // Foreningens egen hilsen til alle med fødselsdag i dag (Carstens beslutning 26-12-2026)
     try { await sendForeningensHilsner(); } catch (e) { console.log("Foreningens hilsner fejlede:", e && e.message); }
+    try { await sendForeningensBryllupsHilsner(); } catch (e) { console.log("Foreningens bryllupshilsner fejlede:", e && e.message); }
     // Brevkort til alle medlemmer (sat i kø fra kort.html af en postansvarlig)
     try { await sendBrevkort(); } catch (e) { console.log("Brevkort fejlede:", e && e.message); }
     // Billeder til kort, der venter på godkendelse: ryk de næste godkendere, hvis det trækker ud
@@ -558,6 +559,76 @@ async function sendForeningensHilsner() {
       await ref.update({ mail_sendt: true, mail_sendt_tid: FieldValue.serverTimestamp() });
     } catch (e) {
       console.log("Kunne ikke sende foreningens hilsen", ref.id, e && e.message);
+      await ref.update({ mail_fejl: String(e && e.message || e).slice(0, 300) });
+    }
+  }
+}
+
+/**
+ * Foreningens hilsen på bryllupsdagen (Carstens beslutning 27-12-2026).
+ * Par, hvor begge er aktive og har en bryllupsdato i kartoteket (samme regel
+ * som "Bryllupsdag" på forsiden), får hvert år en hilsen fra OlsenKlanen på
+ * dagen, fra kl. 7 dansk tid. Mærkebryllupper (sølv, guld osv.) nævnes ved navn.
+ * Mailen går til begges egne mails (ellers husstandens). Fast id i
+ * "foreningshilsner" oprettes FØR mailen, så ingen får to.
+ */
+const BRYLLUP_NAVN = { 10: "tinbryllup", 25: "sølvbryllup", 30: "perlebryllup", 40: "rubinbryllup", 50: "guldbryllup", 60: "diamantbryllup", 65: "jernbryllup", 70: "platinbryllup" };
+async function sendForeningensBryllupsHilsner() {
+  const db = getFirestore();
+  const nu = new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Copenhagen" }));
+  if (nu.getHours() < 7) return;
+  const aar = nu.getFullYear();
+  const mmdd = String(nu.getMonth() + 1).padStart(2, "0") + "-" + String(nu.getDate()).padStart(2, "0");
+  const foerste = v => (String(v || "").split(/[\/;,\s]+/).find(x => x.includes("@")) || "").trim();
+  const fn = x => (x.fornavn || String(x.navn || "").trim().split(/\s+/)[0] || "").trim();
+
+  const membres = await db.collection("membres").get();
+  const ix = new Map();
+  membres.forEach(d => { const fam = d.data(); (fam.familiemedlemmer || []).forEach(p => { if (p.pid) ix.set(p.pid, { p, fam }); }); });
+  const par = [], set = new Set();
+  for (const [pid, { p, fam }] of ix) {
+    let partner = p.partner_pid && ix.get(p.partner_pid) ? p.partner_pid : null;
+    if (!partner) for (const [x, o] of ix) if (o.p.partner_pid === pid) { partner = x; break; }
+    if (!partner) continue;
+    const q = ix.get(partner);
+    const dato = p.bryllup_dato || q.p.bryllup_dato || "";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dato) || dato.slice(5) !== mmdd) continue;
+    const noegle = [pid, partner].sort().join("_");
+    if (set.has(noegle)) continue; set.add(noegle);
+    if ([p, q.p].some(x => x.status === "afdød" || x.status === "udmeldt")) continue;
+    const antal = aar - parseInt(dato.slice(0, 4));
+    if (antal < 1) continue;
+    const mails = [...new Set([foerste(p.email), foerste(q.p.email)].filter(Boolean))];
+    if (!mails.length) [foerste(fam.email), foerste(q.fam.email)].filter(Boolean).forEach(m => { if (!mails.includes(m)) mails.push(m); });
+    par.push({ noegle, navne: fn(p) + " og " + fn(q.p), antal, mails });
+  }
+  if (!par.length) return;
+
+  let transport = null;
+  for (const x of par) {
+    const ref = db.collection("foreningshilsner").doc(("bryllup_" + aar + "_" + x.noegle).replace(/[\/\s]+/g, "-"));
+    const mærke = BRYLLUP_NAVN[x.antal];
+    const besked = "Kære " + x.navne + "\n\nStort tillykke med "
+      + (mærke ? "jeres " + mærke + " – " + x.antal + " år som ægtepar" : "jeres " + x.antal + " års bryllupsdag")
+      + "! Vi håber, I får en rigtig dejlig dag sammen.\n\nKærlig hilsen fra hele familien i OlsenKlanen";
+    try {
+      await ref.create({ type: "bryllup", navne: x.navne, antal: x.antal, aar, besked, mails: x.mails, sendt: Date.now(), mail_sendt: false });
+    } catch (e) { continue; }   // findes allerede: hilsenen er givet
+    if (!x.mails.length) continue;
+    try {
+      if (!transport) transport = nodemailer.createTransport({
+        host: "smtp.simply.com", port: 587, secure: false,
+        auth: { user: "post@olsenklanen.dk", pass: imapAdgangskode.value() }
+      });
+      await transport.sendMail({
+        from: { name: "OlsenKlanen", address: "post@olsenklanen.dk" },
+        to: x.mails.join(", "),
+        subject: "💍 Tillykke med bryllupsdagen, " + x.navne + "!",
+        text: besked + "\n\n---\nFamilieforeningen OlsenKlanen · olsenklanen.dk"
+      });
+      await ref.update({ mail_sendt: true, mail_sendt_tid: FieldValue.serverTimestamp() });
+    } catch (e) {
+      console.log("Kunne ikke sende foreningens bryllupshilsen", ref.id, e && e.message);
       await ref.update({ mail_fejl: String(e && e.message || e).slice(0, 300) });
     }
   }
